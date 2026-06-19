@@ -8,11 +8,14 @@ const api: FileNestApi = {
     addFolder: (payload) => ipcRenderer.invoke("spaces:add-folder", payload),
     getFiles: (payload) => ipcRenderer.invoke("spaces:get-files", payload)
   },
-  tags: {
-    list: () => ipcRenderer.invoke("tags:list"),
-    create: (payload) => ipcRenderer.invoke("tags:create", payload),
-    attach: (payload) => ipcRenderer.invoke("tags:attach", payload)
-  },
+ tags: {
+   list: () => ipcRenderer.invoke("tags:list"),
+   create: (payload) => ipcRenderer.invoke("tags:create", payload),
+    attach: (payload) => ipcRenderer.invoke("tags:attach", payload),
+    rename: (payload) => ipcRenderer.invoke("tags:rename", payload),
+    delete: (payload) => ipcRenderer.invoke("tags:delete", payload),
+    detach: (payload) => ipcRenderer.invoke("tags:detach", payload)
+ },
   files: {
     open: (payload) => ipcRenderer.invoke("file:open", payload),
     reveal: (payload) => ipcRenderer.invoke("file:reveal", payload),

@@ -66,7 +66,10 @@ export interface FileNestApi {
   tags: {
     list: () => Promise<Tag[]>;
     create: (payload: { name: string }) => Promise<Tag>;
+    rename: (payload: { id: number; name: string }) => Promise<Tag>;
+    delete: (payload: { id: number }) => Promise<void>;
     attach: (payload: { filePaths: string[]; tagIds: number[] }) => Promise<void>;
+    detach: (payload: { filePaths: string[]; tagIds: number[] }) => Promise<void>;
   };
   files: {
     open: (payload: { path: string }) => Promise<void>;

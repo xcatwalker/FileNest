@@ -1,42 +1,12 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { FileItem, Space, SpaceType, Tag } from "../shared/types";
+import type { FileItem, SpaceType } from "../shared/types";
+import { initDatabase } from "./db/connection";
+import * as repo from "./db/repository";
 
 const isDev = !app.isPackaged;
-
 let mainWindow: BrowserWindow | null = null;
-let nextSpaceId = 3;
-let nextTagId = 5;
-let nextFileId = 1000;
-
-const tags: Tag[] = [
-  { id: 1, name: "电影", color: "#8bd3ff", createdAt: new Date().toISOString() },
-  { id: 2, name: "音乐", color: "#ffd166", createdAt: new Date().toISOString() },
-  { id: 3, name: "已看", color: "#8ce99a", createdAt: new Date().toISOString() },
-  { id: 4, name: "待整理", color: "#ff9f9f", createdAt: new Date().toISOString() }
-];
-
-const spaces: Space[] = [
-  {
-    id: 1,
-    name: "个人媒体库",
-    type: "management",
-    folderPaths: [],
-    viewMode: "list"
-  },
-  {
-    id: 2,
-    name: "已看电影",
-    type: "smart",
-    folderPaths: [],
-    viewMode: "grid",
-    rule: { logic: "AND", tagIds: [1, 3] }
-  }
-];
-
-const fileNotes = new Map<string, string>();
-const fileTags = new Map<string, Set<number>>();
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -60,110 +30,138 @@ function createWindow() {
   }
 }
 
-function toFileItem(filePath: string, stats: Awaited<ReturnType<typeof fs.stat>>): FileItem {
-  const ext = path.extname(filePath).replace(".", "").toLowerCase();
-  const tagIds = fileTags.get(filePath) ?? new Set<number>();
-
-  return {
-    id: nextFileId++,
-    name: path.basename(filePath),
-    path: filePath,
-    extension: stats.isDirectory() ? "folder" : ext || "file",
-    size: Number(stats.size),
-    modifiedAt: stats.mtime.toISOString(),
-    kind: stats.isDirectory() ? "folder" : "file",
-    notes: fileNotes.get(filePath) ?? "",
-    tags: tags.filter((tag) => tagIds.has(tag.id))
-  };
-}
-
-async function listFolder(folderPath: string): Promise<FileItem[]> {
+/**
+ * Scan a single directory from the filesystem, upsert to DB,
+ * and return FileItem[] enriched with tags and notes.
+ */
+async function scanAndEnrich(folderPath: string): Promise<FileItem[]> {
   const entries = await fs.readdir(folderPath, { withFileTypes: true });
+
   const items = await Promise.all(
     entries
       .filter((entry) => !entry.name.startsWith("."))
       .map(async (entry) => {
-        const filePath = path.join(folderPath, entry.name);
-        const stats = await fs.stat(filePath);
-        return toFileItem(filePath, stats);
+        const absPath = path.join(folderPath, entry.name);
+        const stats = await fs.stat(absPath);
+        const isDir = stats.isDirectory();
+        const ext = isDir ? "folder" : path.extname(absPath).replace(".", "").toLowerCase() || "file";
+
+        // Upsert to DB so tags/notes persist across restarts
+        repo.upsertFile(absPath, Number(stats.size), stats.mtime.toISOString());
+
+        // Enrich with DB data (tags, notes)
+        const dbRecord = repo.getFileByPath(absPath);
+
+        return {
+          id: dbRecord?.id ?? 0,
+          name: path.basename(absPath),
+          path: absPath,
+          extension: ext,
+          size: Number(stats.size),
+          modifiedAt: stats.mtime.toISOString(),
+          kind: isDir ? "folder" : "file",
+          notes: dbRecord?.notes ?? "",
+          tags: dbRecord?.tags ?? []
+        } satisfies FileItem;
       })
   );
 
+  // Folders first, then sort by name
   return items.sort((a, b) => {
     if (a.kind !== b.kind) return a.kind === "folder" ? -1 : 1;
     return a.name.localeCompare(b.name, "zh-CN");
   });
 }
 
-function createSpace(name: string, type: SpaceType): Space {
-  const space: Space = {
-    id: nextSpaceId++,
-    name,
-    type,
-    folderPaths: [],
-    viewMode: type === "management" ? "list" : "grid",
-    rule: type === "smart" ? { logic: "OR", tagIds: [] } : undefined
-  };
-  spaces.push(space);
-  return space;
-}
-
 function registerIpc() {
-  ipcMain.handle("spaces:list", () => spaces);
+  ipcMain.handle("spaces:list", () => repo.listSpaces());
 
-  ipcMain.handle("spaces:create", (_event, payload: { name: string; type: SpaceType }) => {
-    return createSpace(payload.name.trim() || "未命名空间", payload.type);
-  });
-
-  ipcMain.handle("spaces:add-folder", (_event, payload: { spaceId: number; folderPath: string }) => {
-    const space = spaces.find((item) => item.id === payload.spaceId);
-    if (!space || space.type !== "management") return;
-    if (!space.folderPaths.includes(payload.folderPath)) {
-      space.folderPaths.push(payload.folderPath);
+  ipcMain.handle(
+    "spaces:create",
+    (_event, payload: { name: string; type: SpaceType }) => {
+      return repo.createSpace(payload.name, payload.type);
     }
-  });
+  );
 
-  ipcMain.handle("spaces:get-files", async (_event, payload: { spaceId: number; folderPath?: string }) => {
-    const space = spaces.find((item) => item.id === payload.spaceId);
-    if (!space) return [];
-    if (space.type === "smart") {
-      return [];
+  ipcMain.handle(
+    "spaces:add-folder",
+    (_event, payload: { spaceId: number; folderPath: string }) => {
+      repo.addFolderToSpace(payload.spaceId, payload.folderPath);
     }
+  );
 
-    const targets = payload.folderPath ? [payload.folderPath] : space.folderPaths;
-    const lists = await Promise.all(targets.map((folderPath) => listFolder(folderPath).catch(() => [])));
-    return lists.flat();
-  });
+  ipcMain.handle(
+    "spaces:get-files",
+    async (_event, payload: { spaceId: number; folderPath?: string }) => {
+      const allSpaces = repo.listSpaces();
+      const space = allSpaces.find((s) => s.id === payload.spaceId);
+      if (!space) return [];
 
-  ipcMain.handle("tags:list", () => tags);
+      if (space.type === "smart") {
+        return repo.getSmartSpaceFiles(payload.spaceId);
+      }
+
+      const targets = payload.folderPath
+        ? [payload.folderPath]
+        : space.folderPaths;
+
+      const lists = await Promise.all(
+        targets.map((folderPath) =>
+          scanAndEnrich(folderPath).catch((err: unknown) => {
+            console.error(`[FileNest] Scan failed: ${folderPath}`, err);
+            return [];
+          })
+        )
+      );
+      return lists.flat();
+    }
+  );
+
+  ipcMain.handle("tags:list", () => repo.listTags());
 
   ipcMain.handle("tags:create", (_event, payload: { name: string }) => {
-    const existing = tags.find((tag) => tag.name === payload.name.trim());
-    if (existing) return existing;
-
-    const tag: Tag = {
-      id: nextTagId++,
-      name: payload.name.trim(),
-      color: ["#8bd3ff", "#ffd166", "#8ce99a", "#c8a2ff", "#ff9f9f"][nextTagId % 5],
-      createdAt: new Date().toISOString()
-    };
-    tags.push(tag);
-    return tag;
+    return repo.createTag(payload.name);
   });
 
-  ipcMain.handle("tags:attach", (_event, payload: { filePaths: string[]; tagIds: number[] }) => {
-    payload.filePaths.forEach((filePath) => {
-      const current = fileTags.get(filePath) ?? new Set<number>();
-      payload.tagIds.forEach((tagId) => current.add(tagId));
-      fileTags.set(filePath, current);
-    });
+  ipcMain.handle(
+    "tags:rename",
+    (_event, payload: { id: number; name: string }) => {
+      return repo.renameTag(payload.id, payload.name);
+    }
+  );
+
+  ipcMain.handle("tags:delete", (_event, payload: { id: number }) => {
+    repo.deleteTag(payload.id);
   });
 
-  ipcMain.handle("file:open", (_event, payload: { path: string }) => shell.openPath(payload.path));
-  ipcMain.handle("file:reveal", (_event, payload: { path: string }) => shell.showItemInFolder(payload.path));
-  ipcMain.handle("file:update-note", (_event, payload: { path: string; notes: string }) => {
-    fileNotes.set(payload.path, payload.notes);
-  });
+  ipcMain.handle(
+    "tags:attach",
+    (_event, payload: { filePaths: string[]; tagIds: number[] }) => {
+      repo.attachTagsToFiles(payload.filePaths, payload.tagIds);
+    }
+  );
+
+  ipcMain.handle(
+    "tags:detach",
+    (_event, payload: { filePaths: string[]; tagIds: number[] }) => {
+      repo.detachTagsFromFiles(payload.filePaths, payload.tagIds);
+    }
+  );
+
+  ipcMain.handle("file:open", (_event, payload: { path: string }) =>
+    shell.openPath(payload.path)
+  );
+
+  ipcMain.handle("file:reveal", (_event, payload: { path: string }) =>
+    shell.showItemInFolder(payload.path)
+  );
+
+  ipcMain.handle(
+    "file:update-note",
+    (_event, payload: { path: string; notes: string }) => {
+      repo.updateFileNote(payload.path, payload.notes);
+    }
+  );
 
   ipcMain.handle("dialog:select-folder", async () => {
     const result = await dialog.showOpenDialog(mainWindow!, {
@@ -175,6 +173,13 @@ function registerIpc() {
 }
 
 app.whenReady().then(() => {
+  try {
+    const userDataPath = app.getPath("userData");
+    initDatabase(userDataPath);
+  } catch (err) {
+    console.error("[FileNest] Database initialization failed:", err);
+  }
+
   registerIpc();
   createWindow();
 
