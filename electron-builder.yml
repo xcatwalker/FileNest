@@ -1,0 +1,12 @@
+appId: com.local.filenest
+productName: FileNest
+directories:
+  output: release
+files:
+  - dist/**
+  - package.json
+asar: true
+win:
+  target:
+    - nsis
+    - portable
