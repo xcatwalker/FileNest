@@ -210,7 +210,7 @@ button {
   cursor: pointer;
 }
 
-.tag-pill span {
+.tag-pill > span:first-child {
   width: 8px;
   height: 8px;
   flex: 0 0 auto;
@@ -743,4 +743,300 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ─── M3: Tag Pill Actions (rename/delete on hover) ─── */
+
+.tag-pill {
+  position: relative;
+  overflow: visible;
+}
+
+.tag-pill.interactive {
+  cursor: pointer;
+}
+
+.tag-pill.interactive:hover {
+  border-color: #4e89c8;
+  background: #1d2c38;
+}
+
+.tag-pill-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.tag-pill-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.tag-pill:hover .tag-pill-actions {
+  display: flex;
+}
+
+.tag-action {
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 4px;
+  color: #8993a3;
+  cursor: pointer;
+}
+
+.tag-action:hover {
+  background: #2d323b;
+  color: #d8e0ea;
+}
+
+.tag-action.delete:hover {
+  background: #3d2020;
+  color: #ff9f9f;
+}
+
+/* ─── M3: Sidebar Batch Hint ─── */
+
+.sidebar-batch-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #3b5369;
+  border-radius: 7px;
+  background: #1a2b38;
+  color: #8bd3ff;
+  font-size: 12px;
+}
+
+.sidebar-batch-hint button {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: #ff9f9f;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.sidebar-batch-hint button:hover {
+  text-decoration: underline;
+}
+
+/* ─── M3: Batch Bar ─── */
+
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-bottom: 1px solid #2d3139;
+  background: #1a2029;
+  font-size: 13px;
+}
+
+.batch-count {
+  color: #8bd3ff;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.batch-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.batch-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid #30343c;
+  border-radius: 7px;
+  background: #1d2026;
+  color: #ccd4df;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.batch-actions button:hover {
+  border-color: #4e89c8;
+  color: #e8f3ff;
+}
+
+.batch-actions button.batch-active {
+  border-color: #4e89c8;
+  background: #1d2c38;
+  color: #8bd3ff;
+}
+
+.batch-actions button:last-child {
+  margin-left: 4px;
+  border-color: transparent;
+  background: transparent;
+  color: #8993a3;
+}
+
+.batch-actions button:last-child:hover {
+  color: #ff9f9f;
+}
+
+/* ─── M3: Inspector Tags ─── */
+
+.inspector-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inspector-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #2c3139;
+  border-radius: 7px;
+  background: #1a1d22;
+  color: #cdd4dd;
+  font-size: 12px;
+}
+
+.inspector-tag > span:first-child {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
+.inspector-tag > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inspector-tag-remove {
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  margin-left: auto;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #6b7685;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.inspector-tag-remove:hover {
+  background: #3d2020;
+  color: #ff9f9f;
+}
+
+.tag-count {
+  color: #6b7685;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.inspector-tag-add-area {
+  position: relative;
+  margin-top: 2px;
+}
+
+.tag-add-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px dashed #30343c;
+  border-radius: 7px;
+  background: transparent;
+  color: #8993a3;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.tag-add-button:hover {
+  border-color: #4e89c8;
+  color: #8bd3ff;
+}
+
+.inspector-tag-hint {
+  color: #6b7685;
+  font-size: 12px;
+}
+
+/* ─── M3: Tag Selector Popover ─── */
+
+.tag-selector-popover {
+  position: absolute;
+  z-index: 100;
+  top: 100%;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 160px;
+  max-width: 260px;
+  max-height: 200px;
+  margin-top: 4px;
+  padding: 6px;
+  border: 1px solid #3a4351;
+  border-radius: 8px;
+  background: #1d2128;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  overflow-y: auto;
+}
+
+.tag-selector-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #cdd4dd;
+  cursor: pointer;
+  font-size: 12px;
+  text-align: left;
+}
+
+.tag-selector-item:hover {
+  background: #1d2c38;
+  color: #e8f3ff;
+}
+
+.tag-selector-item span {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
+.tag-selector-empty {
+  padding: 8px;
+  color: #6b7685;
+  font-size: 12px;
+  text-align: center;
+}
+
+.tag-pill:hover .tag-pill-actions {
+  display: flex;
 }

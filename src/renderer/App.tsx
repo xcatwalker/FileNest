@@ -15,18 +15,21 @@ import {
   Loader2,
   MoreHorizontal,
   PanelRightClose,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
   Tags,
-  Trash2
+  Trash2,
+  X
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FileItem, Space, SpaceType, Tag, ViewMode } from "../shared/types";
+import { buildApi } from "./mockApi";
 
 function getApi() {
-  return window.fileNest;
+  return buildApi();
 }
 
 function formatSize(bytes: number) {
@@ -61,6 +64,9 @@ export function App() {
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
   const [currentFolder, setCurrentFolder] = useState<string | undefined>();
+  const [tagSearchQuery, setTagSearchQuery] = useState("");
+  const [showTagSelector, setShowTagSelector] = useState(false);
+  const [batchTagMode, setBatchTagMode] = useState<"add" | "remove" | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
@@ -69,7 +75,6 @@ export function App() {
 
   useEffect(() => {
     const api = getApi();
-    if (!api) return;
 
     Promise.all([api.spaces.list(), api.tags.list()])
       .then(([nextSpaces, nextTags]) => {
@@ -82,6 +87,12 @@ export function App() {
       })
       .catch(() => undefined);
   }, []);
+
+  const filteredTags = useMemo(() => {
+    if (!tagSearchQuery.trim()) return tags;
+    const q = tagSearchQuery.toLowerCase();
+    return tags.filter((t) => t.name.toLowerCase().includes(q));
+  }, [tags, tagSearchQuery]);
 
   useEffect(() => {
     if (!activeSpace) return;
@@ -125,9 +136,13 @@ export function App() {
     if (!space || !api) return;
 
     setIsLoading(true);
-    const nextFiles = await api.spaces.getFiles({ spaceId, folderPath });
-    setFiles(nextFiles);
-    setSelectedPaths(nextFiles.length > 0 ? [nextFiles[0].path] : []);
+    try {
+      const nextFiles = await api.spaces.getFiles({ spaceId, folderPath });
+      setFiles(nextFiles);
+      setSelectedPaths(nextFiles.length > 0 ? [nextFiles[0].path] : []);
+    } catch (err) {
+      console.error("Failed to refresh files:", err);
+    }
     setIsLoading(false);
   }
 
@@ -149,7 +164,6 @@ export function App() {
   async function createSpace(type: SpaceType) {
     const api = getApi();
     const name = type === "management" ? "新管理空间" : "新智能空间";
-    if (!api) return;
 
     const space = await api.spaces.create({ name, type });
     setSpaces(await api.spaces.list());
@@ -163,6 +177,80 @@ export function App() {
       return;
     }
     await getApi()?.files.open({ path: file.path });
+  }
+
+  async function handleCreateTag() {
+    const name = prompt("输入新标签名称：");
+    if (!name?.trim()) return;
+    await getApi()?.tags.create({ name: name.trim() });
+    setTags(await getApi()!.tags.list());
+  }
+
+  async function handleRenameTag(tag: Tag) {
+    const name = prompt("重命名标签：", tag.name);
+    if (!name?.trim() || name.trim() === tag.name) return;
+    await getApi()?.tags.rename({ id: tag.id, name: name.trim() });
+    setTags(await getApi()!.tags.list());
+  }
+
+  async function handleDeleteTag(tag: Tag) {
+    if (!confirm(`确定要删除标签「${tag.name}」？\n该操作会同时移除所有文件上的此标签。`)) return;
+    await getApi()?.tags.delete({ id: tag.id });
+    setTags(await getApi()!.tags.list());
+    await refreshFiles();
+  }
+
+  async function handleToggleTag(tag: Tag) {
+    if (selectedPaths.length === 0) return;
+
+    const allHaveTag = selectedPaths.every((p) => {
+      const f = files.find((file) => file.path === p);
+      return f?.tags.some((t) => t.id === tag.id);
+    });
+
+    if (allHaveTag) {
+      await getApi()?.tags.detach({ filePaths: selectedPaths, tagIds: [tag.id] });
+    } else {
+      await getApi()?.tags.attach({ filePaths: selectedPaths, tagIds: [tag.id] });
+    }
+    await refreshFiles();
+  }
+
+  async function handleInspectorAddTag(tagId: number) {
+    if (!selectedFile) return;
+    await getApi()?.tags.attach({ filePaths: [selectedFile.path], tagIds: [tagId] });
+    setShowTagSelector(false);
+    await refreshFiles();
+  }
+
+  async function handleInspectorRemoveTag(tagId: number) {
+    if (!selectedFile) return;
+    await getApi()?.tags.detach({ filePaths: [selectedFile.path], tagIds: [tagId] });
+    await refreshFiles();
+  }
+
+  async function handleBatchTag(tagId: number) {
+    if (selectedPaths.length === 0 || !batchTagMode) return;
+
+    if (batchTagMode === "add") {
+      await getApi()?.tags.attach({ filePaths: selectedPaths, tagIds: [tagId] });
+    } else {
+      await getApi()?.tags.detach({ filePaths: selectedPaths, tagIds: [tagId] });
+    }
+    setBatchTagMode(null);
+    await refreshFiles();
+  }
+
+  function handleFileSelect(file: FileItem, additive: boolean) {
+    setSelectedPaths((current) => {
+      const next = additive
+        ? current.includes(file.path)
+          ? current.filter((pathName) => pathName !== file.path)
+          : [...current, file.path]
+        : [file.path];
+      return next;
+    });
+    setBatchTagMode(null);
   }
 
   async function saveNote() {
@@ -216,22 +304,65 @@ export function App() {
         <section className="sidebar-section grow">
           <div className="section-title">
             <span>标签</span>
-            <button title="新建标签">
+            <button title="新建标签" onClick={handleCreateTag}>
               <Plus size={14} />
             </button>
           </div>
           <div className="tag-search">
             <Search size={14} />
-            <input placeholder="搜索标签" />
+            <input
+              placeholder="搜索标签"
+              value={tagSearchQuery}
+              onChange={(e) => setTagSearchQuery(e.target.value)}
+            />
           </div>
           <div className="tag-list">
-            {tags.map((tag) => (
-              <button key={tag.id} className="tag-pill">
+            {filteredTags.map((tag) => (
+              <button
+                key={tag.id}
+                className={`tag-pill ${selectedPaths.length > 0 ? "interactive" : ""}`}
+                onClick={() => {
+                  if (batchTagMode) {
+                    handleBatchTag(tag.id);
+                  } else {
+                    handleToggleTag(tag);
+                  }
+                }}
+              >
                 <span style={{ background: tag.color }} />
-                {tag.name}
+                <span className="tag-pill-name">{tag.name}</span>
+                <span className="tag-pill-actions">
+                  <span
+                    className="tag-action"
+                    title="重命名"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRenameTag(tag);
+                    }}
+                  >
+                    <Pencil size={11} />
+                  </span>
+                  <span
+                    className="tag-action delete"
+                    title="删除"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteTag(tag);
+                    }}
+                  >
+                    <X size={11} />
+                  </span>
+                </span>
               </button>
             ))}
           </div>
+          {batchTagMode ? (
+            <div className="sidebar-batch-hint">
+              <Tags size={12} />
+              <span>点击标签{batchTagMode === "add" ? "添加" : "移除"}</span>
+              <button onClick={() => setBatchTagMode(null)}>取消</button>
+            </div>
+          ) : null}
         </section>
 
         <section className="collection-box">
@@ -337,6 +468,31 @@ export function App() {
           </div>
         </header>
 
+        {selectedPaths.length > 1 ? (
+          <div className="batch-bar">
+            <span className="batch-count">已选 {selectedPaths.length} 个文件</span>
+            <div className="batch-actions">
+              <button
+                className={batchTagMode === "add" ? "batch-active" : ""}
+                onClick={() => setBatchTagMode(batchTagMode === "add" ? null : "add")}
+              >
+                <Plus size={14} />
+                添加标签
+              </button>
+              <button
+                className={batchTagMode === "remove" ? "batch-active" : ""}
+                onClick={() => setBatchTagMode(batchTagMode === "remove" ? null : "remove")}
+              >
+                <X size={14} />
+                移除标签
+              </button>
+              <button onClick={() => { setSelectedPaths([]); setBatchTagMode(null); }}>
+                取消选择
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         <div className="content-area">
           <section className={`file-area ${rightPanelOpen ? "" : "wide"}`}>
             {activeSpace?.type === "smart" ? <SmartSpaceBanner space={activeSpace} tags={tags} /> : null}
@@ -353,15 +509,7 @@ export function App() {
                 files={filteredFiles}
                 selectedPaths={selectedPaths}
                 viewMode={viewMode}
-                onSelect={(file, additive) => {
-                  setSelectedPaths((current) =>
-                    additive
-                      ? current.includes(file.path)
-                        ? current.filter((pathName) => pathName !== file.path)
-                        : [...current, file.path]
-                      : [file.path]
-                  );
-                }}
+                onSelect={handleFileSelect}
                 onOpen={openFile}
               />
             )}
@@ -382,6 +530,11 @@ export function App() {
                   noteDraft={noteDraft}
                   setNoteDraft={setNoteDraft}
                   onSaveNote={saveNote}
+                  tags={tags}
+                  showTagSelector={showTagSelector}
+                  setShowTagSelector={setShowTagSelector}
+                  onAddTag={handleInspectorAddTag}
+                  onRemoveTag={handleInspectorRemoveTag}
                   onReveal={() => getApi()?.files.reveal({ path: selectedFile.path })}
                 />
               ) : (
@@ -508,14 +661,30 @@ function FileInspector({
   noteDraft,
   setNoteDraft,
   onSaveNote,
+  tags,
+  showTagSelector,
+  setShowTagSelector,
+  onAddTag,
+  onRemoveTag,
   onReveal
 }: {
   file: FileItem;
   noteDraft: string;
   setNoteDraft: (value: string) => void;
   onSaveNote: () => void;
+  tags: Tag[];
+  showTagSelector: boolean;
+  setShowTagSelector: (value: boolean) => void;
+  onAddTag: (tagId: number) => Promise<void>;
+  onRemoveTag: (tagId: number) => Promise<void>;
   onReveal: () => void;
 }) {
+  const attachedTagIds = useMemo(() => new Set(file.tags.map((t) => t.id)), [file.tags]);
+  const availableTags = useMemo(
+    () => tags.filter((t) => !attachedTagIds.has(t.id)),
+    [tags, attachedTagIds]
+  );
+
   return (
     <div className="inspector-body">
       <div className="preview-tile">
@@ -551,18 +720,46 @@ function FileInspector({
         <div className="inspector-subtitle">
           <Tags size={15} />
           <span>标签</span>
+          <span className="tag-count">{file.tags.length}</span>
         </div>
-        <div className="tag-list inline">
+        <div className="inspector-tags">
           {file.tags.length ? (
             file.tags.map((tag) => (
-              <button key={tag.id} className="tag-pill">
+              <span key={tag.id} className="inspector-tag">
                 <span style={{ background: tag.color }} />
-                {tag.name}
-              </button>
+                <span>{tag.name}</span>
+                <button
+                  className="inspector-tag-remove"
+                  title="移除标签"
+                  onClick={() => onRemoveTag(tag.id)}
+                >
+                  <X size={10} />
+                </button>
+              </span>
             ))
-          ) : (
-            <small>尚未添加标签</small>
-          )}
+          ) : null}
+          <div className="inspector-tag-add-area">
+            <button
+              className="tag-add-button"
+              onClick={() => setShowTagSelector(!showTagSelector)}
+            >
+              <Plus size={12} />
+              添加标签
+            </button>
+            {showTagSelector && availableTags.length > 0 ? (
+              <TagSelectorPopover
+                tags={availableTags}
+                onSelect={onAddTag}
+                onClose={() => setShowTagSelector(false)}
+              />
+            ) : null}
+            {showTagSelector && availableTags.length === 0 ? (
+              <div className="tag-selector-empty">暂无可用标签</div>
+            ) : null}
+          </div>
+          {file.tags.length === 0 && !showTagSelector ? (
+            <small className="inspector-tag-hint">尚未添加标签</small>
+          ) : null}
         </div>
       </section>
 
@@ -592,6 +789,39 @@ function FileInspector({
           删除到回收站
         </button>
       </section>
+    </div>
+  );
+}
+
+function TagSelectorPopover({
+  tags,
+  onSelect,
+  onClose
+}: {
+  tags: Tag[];
+  onSelect: (tagId: number) => Promise<void>;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        onClose();
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [onClose]);
+
+  return (
+    <div className="tag-selector-popover" ref={ref}>
+      {tags.map((tag) => (
+        <button key={tag.id} className="tag-selector-item" onClick={() => onSelect(tag.id)}>
+          <span style={{ background: tag.color }} />
+          {tag.name}
+        </button>
+      ))}
     </div>
   );
 }
