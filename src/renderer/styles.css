@@ -276,6 +276,52 @@ button {
   cursor: pointer;
 }
 
+.breadcrumb-root {
+  border: 0;
+  background: transparent;
+  color: #e8eaed;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.breadcrumb-root:hover {
+  color: #8bd3ff;
+}
+
+.breadcrumb-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #a7b0bf;
+}
+
+.breadcrumb-segment button {
+  max-width: 240px;
+}
+
+.breadcrumb-current {
+  color: #ccd2dc;
+}
+
+.breadcrumb-up {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  margin-left: 2px;
+  border: 1px solid #30343c;
+  border-radius: 6px;
+  background: #1d2026;
+  color: #b8c0cc;
+  cursor: pointer;
+}
+
+.breadcrumb-up:hover {
+  border-color: #4e89c8;
+  color: #e8f3ff;
+}
+
 .toolbar-center,
 .toolbar-actions,
 .view-switcher {
@@ -326,6 +372,25 @@ button {
 
 .file-area.wide {
   grid-column: 1 / -1;
+}
+
+.loading-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 160px;
+  color: #8993a1;
+  font-size: 14px;
+}
+
+.loading-overlay .spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 .smart-banner {
@@ -595,6 +660,23 @@ button {
   margin: 0;
   color: #aeb8c6;
   font-size: 12px;
+}
+
+.reveal-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #8bd3ff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.reveal-button:hover {
+  color: #b5e3ff;
 }
 
 .split-details {

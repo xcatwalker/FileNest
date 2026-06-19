@@ -1,15 +1,18 @@
 import {
   Archive,
+  ArrowUp,
   Boxes,
   ChevronRight,
   Columns3,
   File,
   Folder,
+  FolderOpen,
   FolderPlus,
   Grid2X2,
   HardDrive,
   Info,
   List,
+  Loader2,
   MoreHorizontal,
   PanelRightClose,
   Plus,
@@ -21,54 +24,6 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { FileItem, Space, SpaceType, Tag, ViewMode } from "../shared/types";
-
-const demoTags: Tag[] = [
-  { id: 1, name: "电影", color: "#8bd3ff", createdAt: new Date().toISOString() },
-  { id: 2, name: "音乐", color: "#ffd166", createdAt: new Date().toISOString() },
-  { id: 3, name: "已看", color: "#8ce99a", createdAt: new Date().toISOString() },
-  { id: 4, name: "待整理", color: "#ff9f9f", createdAt: new Date().toISOString() }
-];
-
-const demoSpaces: Space[] = [
-  { id: 1, name: "个人媒体库", type: "management", folderPaths: [], viewMode: "list" },
-  { id: 2, name: "已看电影", type: "smart", folderPaths: [], viewMode: "grid", rule: { logic: "AND", tagIds: [1, 3] } }
-];
-
-const demoFiles: FileItem[] = [
-  {
-    id: 1,
-    name: "Blade Runner 2049.mkv",
-    path: "D:\\Media\\Movies\\Blade Runner 2049.mkv",
-    extension: "mkv",
-    size: 18_900_000_000,
-    modifiedAt: "2026-05-18T09:30:00.000Z",
-    kind: "file",
-    notes: "待补导演剪辑版字幕。",
-    tags: [demoTags[0], demoTags[3]]
-  },
-  {
-    id: 2,
-    name: "Soundtracks",
-    path: "D:\\Media\\Music\\Soundtracks",
-    extension: "folder",
-    size: 0,
-    modifiedAt: "2026-05-20T11:00:00.000Z",
-    kind: "folder",
-    notes: "",
-    tags: [demoTags[1]]
-  },
-  {
-    id: 3,
-    name: "Arrival.zh.ass",
-    path: "D:\\Media\\Movies\\Arrival.zh.ass",
-    extension: "ass",
-    size: 210_000,
-    modifiedAt: "2026-05-22T14:12:00.000Z",
-    kind: "file",
-    notes: "与 Arrival 原片关联。",
-    tags: [demoTags[0]]
-  }
-];
 
 function getApi() {
   return window.fileNest;
@@ -97,16 +52,17 @@ function fileTypeLabel(item: FileItem) {
 }
 
 export function App() {
-  const [spaces, setSpaces] = useState<Space[]>(demoSpaces);
-  const [tags, setTags] = useState<Tag[]>(demoTags);
-  const [files, setFiles] = useState<FileItem[]>(demoFiles);
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [files, setFiles] = useState<FileItem[]>([]);
   const [activeSpaceId, setActiveSpaceId] = useState(1);
-  const [selectedPaths, setSelectedPaths] = useState<string[]>([demoFiles[0].path]);
+  const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
   const [currentFolder, setCurrentFolder] = useState<string | undefined>();
   const [noteDraft, setNoteDraft] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
 
   const activeSpace = spaces.find((space) => space.id === activeSpaceId) ?? spaces[0];
   const selectedFile = files.find((file) => file.path === selectedPaths[0]);
@@ -166,15 +122,13 @@ export function App() {
   async function refreshFiles(spaceId = activeSpaceId, folderPath = currentFolder) {
     const api = getApi();
     const space = spaces.find((item) => item.id === spaceId);
-    if (!space) return;
-    if (!api || space.folderPaths.length === 0) {
-      if (space.type === "management" && space.folderPaths.length === 0) setFiles(demoFiles);
-      return;
-    }
+    if (!space || !api) return;
 
+    setIsLoading(true);
     const nextFiles = await api.spaces.getFiles({ spaceId, folderPath });
-    setFiles(nextFiles.length ? nextFiles : []);
-    setSelectedPaths(nextFiles[0] ? [nextFiles[0].path] : []);
+    setFiles(nextFiles);
+    setSelectedPaths(nextFiles.length > 0 ? [nextFiles[0].path] : []);
+    setIsLoading(false);
   }
 
   async function addFolderToSpace() {
@@ -195,19 +149,7 @@ export function App() {
   async function createSpace(type: SpaceType) {
     const api = getApi();
     const name = type === "management" ? "新管理空间" : "新智能空间";
-    if (!api) {
-      const space: Space = {
-        id: Date.now(),
-        name,
-        type,
-        folderPaths: [],
-        viewMode: type === "management" ? "list" : "grid",
-        rule: type === "smart" ? { logic: "OR", tagIds: [] } : undefined
-      };
-      setSpaces((current) => [...current, space]);
-      setActiveSpaceId(space.id);
-      return;
-    }
+    if (!api) return;
 
     const space = await api.spaces.create({ name, type });
     setSpaces(await api.spaces.list());
@@ -304,12 +246,63 @@ export function App() {
       <section className="workspace">
         <header className="toolbar">
           <div className="breadcrumbs">
-            <span>{activeSpace?.name}</span>
+            <button
+              className="breadcrumb-root"
+              onClick={() => {
+                setCurrentFolder(undefined);
+                refreshFiles(activeSpaceId);
+              }}
+            >
+              {activeSpace?.name ?? "FileNest"}
+            </button>
+            {currentFolder
+              ? (() => {
+                  const segments = currentFolder.split("/").filter(Boolean);
+                  let accumulated = "";
+                  return (
+                    <>
+                      {segments.map((seg, index) => {
+                        accumulated += (index === 0 ? "" : "/") + seg;
+                        const isLast = index === segments.length - 1;
+                        return (
+                          <span key={accumulated} className="breadcrumb-segment">
+                            <ChevronRight size={14} />
+                            {isLast ? (
+                              <span className="breadcrumb-current">{seg}</span>
+                            ) : (
+                              <button
+                                onClick={() => {
+                                  setCurrentFolder(accumulated);
+                                  refreshFiles(activeSpaceId, accumulated);
+                                }}
+                              >
+                                {seg}
+                              </button>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </>
+                  );
+                })()
+              : null}
             {currentFolder ? (
-              <>
-                <ChevronRight size={14} />
-                <button onClick={() => refreshFiles(activeSpaceId)}>{currentFolder}</button>
-              </>
+              <button
+                className="breadcrumb-up"
+                title="返回上级目录"
+                onClick={() => {
+                  const parent = currentFolder.split("/").slice(0, -1).join("/");
+                  if (parent) {
+                    setCurrentFolder(parent);
+                    refreshFiles(activeSpaceId, parent);
+                  } else {
+                    setCurrentFolder(undefined);
+                    refreshFiles(activeSpaceId);
+                  }
+                }}
+              >
+                <ArrowUp size={14} />
+              </button>
             ) : null}
           </div>
 
@@ -347,6 +340,12 @@ export function App() {
         <div className="content-area">
           <section className={`file-area ${rightPanelOpen ? "" : "wide"}`}>
             {activeSpace?.type === "smart" ? <SmartSpaceBanner space={activeSpace} tags={tags} /> : null}
+            {isLoading ? (
+              <div className="loading-overlay">
+                <Loader2 size={24} className="spin" />
+                <span>扫描文件中...</span>
+              </div>
+            ) : null}
             {activeSpace?.type === "management" && activeSpace.folderPaths.length === 0 && getApi() ? (
               <EmptyState onAddFolder={addFolderToSpace} />
             ) : (
@@ -378,7 +377,13 @@ export function App() {
                 </button>
               </div>
               {selectedFile ? (
-                <FileInspector file={selectedFile} noteDraft={noteDraft} setNoteDraft={setNoteDraft} onSaveNote={saveNote} />
+                <FileInspector
+                  file={selectedFile}
+                  noteDraft={noteDraft}
+                  setNoteDraft={setNoteDraft}
+                  onSaveNote={saveNote}
+                  onReveal={() => getApi()?.files.reveal({ path: selectedFile.path })}
+                />
               ) : (
                 <div className="empty-inspector">选择一个文件查看详情</div>
               )}
@@ -502,12 +507,14 @@ function FileInspector({
   file,
   noteDraft,
   setNoteDraft,
-  onSaveNote
+  onSaveNote,
+  onReveal
 }: {
   file: FileItem;
   noteDraft: string;
   setNoteDraft: (value: string) => void;
   onSaveNote: () => void;
+  onReveal: () => void;
 }) {
   return (
     <div className="inspector-body">
@@ -523,6 +530,10 @@ function FileInspector({
         <label>
           <span>路径</span>
           <p>{file.path}</p>
+          <button className="reveal-button" onClick={onReveal}>
+            <FolderOpen size={13} />
+            在文件夹中显示
+          </button>
         </label>
         <div className="split-details">
           <label>
